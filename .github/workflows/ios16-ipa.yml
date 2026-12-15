@@ -6,7 +6,7 @@ name: Build iOS 16 IPA
 on:
   workflow_dispatch:
   push:
-    branches: [ios16]
+    branches: [ios16, ios16-features]
 
 jobs:
   ios:
