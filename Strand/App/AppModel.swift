@@ -316,6 +316,7 @@ final class AppModel: ObservableObject {
             // user still gets woken; no-op on macOS / when wrist alerts are off.
             AppModel.postSmartAlarm()
             // Stronger wake: follow the strap's fixed-strength alarm buzz with extra bursts (if enabled).
+            self.markPhoneAlarmHandled()
             self.startAlarmBoost()
             self.applySmartAlarm()
         }
@@ -324,6 +325,7 @@ final class AppModel: ObservableObject {
         // crossing state, so feeding it every battery reading is safe.
         live.onBatteryUpdate = { [weak self] pct in
             guard let self else { return }
+            self.checkPhoneAlarmDue()
             BatteryNotifier.onBatteryUpdate(pct: Int(pct.rounded()),
                                             charging: self.live.charging,
                                             enabled: self.behavior.batteryAlerts)
@@ -744,6 +746,9 @@ final class AppModel: ObservableObject {
         // not scored yet and only reached Health on some later foreground. This is the first moment they
         // exist. The bridge coalesces a call that lands during an in-flight write-back.
         await healthWriteBack?()
+        // Personal build: also refresh the Shortcuts file (free-Apple-ID installs have no HealthKit), so a
+        // timed Shortcut automation finds fresh strap data without the app being opened. No-op when off.
+        await ShortcutHealthExport.writeIfEnabled(repo: repo)
         #endif
     }
 
@@ -784,6 +789,9 @@ final class AppModel: ObservableObject {
         // raced the data it was meant to publish and last night's sleep reached Health an app-open late.
         // Set by StrandiOSApp; nil on macOS and in tests, where there is no bridge.
         await healthWriteBack?()
+        // Personal build: also refresh the Shortcuts file (free-Apple-ID installs have no HealthKit), so a
+        // timed Shortcut automation finds fresh strap data without the app being opened. No-op when off.
+        await ShortcutHealthExport.writeIfEnabled(repo: repo)
         #endif
     }
 
@@ -791,6 +799,7 @@ final class AppModel: ObservableObject {
     /// Prefers the strap's reported HR; falls back to 60000/R-R. Clamps to a plausible
     /// 30–220 range (rejects 0 / garbage spikes) and publishes the window MEDIAN.
     private func ingestHR(heartRate: Int?, rr: [Int]) {
+        checkPhoneAlarmDue()
         var inst: Double?
         if let hr = heartRate, hr >= 30, hr <= 220 {
             inst = Double(hr)
@@ -1697,8 +1706,12 @@ final class AppModel: ObservableObject {
     }
 
     func applySmartAlarm() {
+        // Personal build: a wake that is due must be handled BEFORE the target moves to tomorrow.
+        checkPhoneAlarmDue()
         let overrides = WindDownNudge.perDayWakeOverrides
         guard behavior.smartAlarmEnabled else {
+            UserDefaults.standard.removeObject(forKey: Self.phoneAlarmTargetKey)
+            stopPhoneAlarmTimer()
             ble.disableStrapAlarm()
             Self.cancelSmartAlarmBackupNotification()
             return
@@ -1713,6 +1726,8 @@ final class AppModel: ObservableObject {
             return
         }
         ble.armStrapAlarm(at: next)
+        UserDefaults.standard.set(next.timeIntervalSince1970, forKey: Self.phoneAlarmTargetKey)
+        startPhoneAlarmTimer()
         // Replace (remove + re-add by stable identifier) on every re-arm so the backup never stacks.
         // The log sink hops to the main actor because the auth check completes off-main and LiveState is
         // @MainActor - the same Task hop the importTraceSink uses.
@@ -1830,8 +1845,8 @@ final class AppModel: ObservableObject {
     /// with extra buzz bursts about 4 s apart: Strong = 5 bursts, Max = 8 longer bursts (roughly 20 / 32 s).
     /// Runs when the strap reports its alarm fired (event 57) while connected, or from the Test button.
     /// A strap double-tap stops it early.
-    func startAlarmBoost(test: Bool = false) {
-        let level = UserDefaults.standard.integer(forKey: Self.alarmBoostLevelKey)
+    func startAlarmBoost(test: Bool = false, minimumLevel: Int = 0) {
+        let level = max(UserDefaults.standard.integer(forKey: Self.alarmBoostLevelKey), minimumLevel)
         guard level > 0 || test else { return }
         let isMax = level >= 2
         let bursts = isMax ? 8 : 5
@@ -1847,6 +1862,54 @@ final class AppModel: ObservableObject {
             }
             self?.finishAlarmBoost()
         }
+    }
+
+    // MARK: Phone-driven wake (personal build)
+
+    /// The WHOOP 4.0 firmware alarm often never fires (nothing buzzes, no event 57), while a buzz the app
+    /// sends always works. So the app remembers the armed wake time and, once it has passed by 20 s with
+    /// no strap-reported fire, buzzes the strap itself. Checked on every heart-rate / battery update from
+    /// the strap (these keep arriving while the phone is locked and the strap is connected) and by a
+    /// light timer while the app is awake. Fires at most once per wake, and never more than 30 min late.
+    static let phoneAlarmTargetKey = "alarm.phoneTarget"
+    static let phoneAlarmHandledKey = "alarm.phoneHandledFor"
+    private var phoneAlarmTimer: Timer?
+
+    func checkPhoneAlarmDue(now: Date = Date()) {
+        guard behavior.smartAlarmEnabled else { return }
+        let d = UserDefaults.standard
+        let target = d.double(forKey: Self.phoneAlarmTargetKey)
+        guard target > 0 else { return }
+        let late = now.timeIntervalSince1970 - target
+        guard late >= 20, late <= 30 * 60 else { return }
+        guard d.double(forKey: Self.phoneAlarmHandledKey) != target else { return }
+        d.set(target, forKey: Self.phoneAlarmHandledKey)
+        live.append(log: Self.stamped("Alarm: wake time passed with no strap alarm, so the phone is buzzing the strap"))
+        AppModel.postSmartAlarm()
+        startAlarmBoost(minimumLevel: 1)
+        applySmartAlarm()   // re-arm for the next wake; the nested check sees this wake as handled
+    }
+
+    private func markPhoneAlarmHandled() {
+        let d = UserDefaults.standard
+        let target = d.double(forKey: Self.phoneAlarmTargetKey)
+        if target > 0, Date().timeIntervalSince1970 >= target - 120 {
+            d.set(target, forKey: Self.phoneAlarmHandledKey)
+        }
+    }
+
+    private func startPhoneAlarmTimer() {
+        guard phoneAlarmTimer == nil else { return }
+        let timer = Timer(timeInterval: 15, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.checkPhoneAlarmDue() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        phoneAlarmTimer = timer
+    }
+
+    private func stopPhoneAlarmTimer() {
+        phoneAlarmTimer?.invalidate()
+        phoneAlarmTimer = nil
     }
 
     /// Stops a running boost. Returns false when none was running.

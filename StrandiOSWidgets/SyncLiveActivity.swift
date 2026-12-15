@@ -33,8 +33,9 @@ struct SyncLiveActivity: Widget {
                 }
             }
             .padding()
-            .activityBackgroundTint(StrandPalette.surfaceBase)
-            .activitySystemActionForegroundColor(StrandPalette.textPrimary)
+            .environment(\.colorScheme, .dark)
+                .activityBackgroundTint(Color(red: 0.08, green: 0.08, blue: 0.10))
+            .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
             // ONE line, deliberately. iOS shows the expanded layout for a few seconds whenever an activity
             // starts and offers no way to start compact, so the only lever on that flash is how tall the

@@ -39,8 +39,9 @@ struct NOOPLiveActivity: Widget {
                 }
             }
             .padding()
-            .activityBackgroundTint(StrandPalette.surfaceBase)
-            .activitySystemActionForegroundColor(StrandPalette.textPrimary)
+            .environment(\.colorScheme, .dark)
+                .activityBackgroundTint(Color(red: 0.08, green: 0.08, blue: 0.10))
+            .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {

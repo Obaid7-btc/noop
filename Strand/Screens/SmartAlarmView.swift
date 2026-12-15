@@ -351,8 +351,8 @@ struct SmartAlarmView: View {
                 .pickerStyle(.segmented)
                 .accessibilityLabel("Alarm strength")
                 Text(alarmBoostLevel == 0
-                     ? "Normal uses only the strap's own alarm buzz."
-                     : "When the strap alarm goes off, NOOP adds \(alarmBoostLevel >= 2 ? "8 longer" : "5") extra buzz bursts. Double-tap the strap to stop them. Works when your phone is connected to the strap at wake time, so keep NOOP running and Bluetooth on.")
+                     ? "If the strap's own alarm doesn't go off, NOOP buzzes the strap itself at your wake time (5 bursts). Double-tap the strap to stop. Keep NOOP running and Bluetooth on overnight."
+                     : "At your wake time the strap buzzes \(alarmBoostLevel >= 2 ? "8 longer" : "5") bursts, sent by NOOP even if the strap's own alarm doesn't go off. Double-tap the strap to stop. Keep NOOP running and Bluetooth on overnight.")
                     .font(StrandFont.footnote)
                     .foregroundStyle(StrandPalette.textTertiary)
                     .frame(maxWidth: .infinity, alignment: .leading)
