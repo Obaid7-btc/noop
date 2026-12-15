@@ -5,6 +5,7 @@ import StrandAnalytics
 
 enum AIProvider: String, CaseIterable, Identifiable {
     case openAI
+    case chatGPT     // "Sign in with ChatGPT": the user's ChatGPT plan, no API key (ChatGPTAuth)
     case anthropic
     case gemini
     case custom
@@ -14,6 +15,7 @@ enum AIProvider: String, CaseIterable, Identifiable {
     var displayName: String {
         switch self {
         case .openAI:    return "OpenAI"
+        case .chatGPT:   return "ChatGPT"
         case .anthropic: return "Anthropic"
         case .gemini:    return "Google Gemini"
         case .custom:    return "Custom (OpenAI-compatible)"
@@ -23,6 +25,7 @@ enum AIProvider: String, CaseIterable, Identifiable {
     var defaultModel: String {
         switch self {
         case .openAI:    return "gpt-5-mini"
+        case .chatGPT:   return ""   // filled from the account's own model catalogue after sign-in
         case .anthropic: return "claude-sonnet-4-6"
         case .gemini:    return "gemini-flash-latest"   // stable alias → current Flash, no version churn (#400)
         case .custom:    return ""   // the user picks the model their server serves
@@ -74,6 +77,8 @@ enum AIProvider: String, CaseIterable, Identifiable {
                 "gemini-flash-latest",
                 "gemini-flash-lite-latest"
             ]
+        case .chatGPT:
+            return []   // the signed-in account's catalogue (refreshModels)
         case .custom:
             return []   // populated from the server's /models (refreshModels) or typed in
         }
@@ -82,6 +87,7 @@ enum AIProvider: String, CaseIterable, Identifiable {
     var endpoint: URL {
         switch self {
         case .openAI:    return URL(string: "https://api.openai.com/v1/chat/completions")!
+        case .chatGPT:   return ChatGPTClient.responsesURL
         case .anthropic: return URL(string: "https://api.anthropic.com/v1/messages")!
         case .gemini:    return URL(string: "https://generativelanguage.googleapis.com/v1beta/models")!
         case .custom:    return AIProvider.customURL(path: "/chat/completions")
@@ -91,6 +97,7 @@ enum AIProvider: String, CaseIterable, Identifiable {
     var modelsEndpoint: URL {
         switch self {
         case .openAI:    return URL(string: "https://api.openai.com/v1/models")!
+        case .chatGPT:   return ChatGPTClient.modelsURL
         case .anthropic: return URL(string: "https://api.anthropic.com/v1/models")!
         case .gemini:    return URL(string: "https://generativelanguage.googleapis.com/v1beta/models")!
         case .custom:    return AIProvider.customURL(path: "/models")
@@ -100,6 +107,7 @@ enum AIProvider: String, CaseIterable, Identifiable {
     var client: any AIProviderClient {
         switch self {
         case .openAI:    return OpenAIClient()
+        case .chatGPT:   return ChatGPTClient()
         case .anthropic: return AnthropicClient()
         case .gemini:    return GeminiClient()
         case .custom:    return CustomClient()

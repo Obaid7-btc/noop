@@ -208,7 +208,9 @@ struct CoachView: View {
                         .foregroundStyle(StrandPalette.textPrimary)
                 }
 
-                Text("Coach uses your own API key. Pick a provider, paste a key, and choose a model. Your key is stored securely in the Keychain and never leaves \(Platform.deviceNounPhrase) except as the request you make.")
+                Text(coach.provider == .chatGPT
+                     ? "Coach can use your ChatGPT plan instead of an API key. You sign in on OpenAI's own page, so NOOP never sees your password."
+                     : "Coach uses your own API key. Pick a provider, paste a key, and choose a model. Your key is stored securely in the Keychain and never leaves \(Platform.deviceNounPhrase) except as the request you make.")
                     .font(StrandFont.subhead)
                     .foregroundStyle(StrandPalette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -264,6 +266,9 @@ struct CoachView: View {
                     }
                 }
 
+                if coach.provider == .chatGPT {
+                    chatGPTConnect
+                } else {
                 // Model
                 modelSelector
 
@@ -295,6 +300,7 @@ struct CoachView: View {
                     }
                     Spacer()
                 }
+                }
 
                 // Whatever the last attempt from THIS card ran into. The setup card had no error line
                 // at all, so every way it can fail before a key is committed failed silently: a Refresh
@@ -307,6 +313,25 @@ struct CoachView: View {
 
                 Divider().overlay(StrandPalette.hairline)
                 privacyFootnote
+            }
+        }
+    }
+
+    /// "Sign in with ChatGPT" (official OpenAI OAuth): uses the account's ChatGPT plan, no API key.
+    private var chatGPTConnect: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("ChatGPT account").strandOverline()
+            Text("Uses your ChatGPT Plus or Pro plan. OpenAI asks you to approve NOOP and lets you set a usage limit for it in ChatGPT settings.")
+                .font(StrandFont.footnote)
+                .foregroundStyle(StrandPalette.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                NoopButton(coach.chatGPTSigningIn ? "Waiting for ChatGPT…" : "Continue with ChatGPT",
+                           systemImage: "person.crop.circle.badge.checkmark", kind: .primary) {
+                    Task { await coach.connectChatGPT() }
+                }
+                .disabled(coach.chatGPTSigningIn)
+                Spacer()
             }
         }
     }
@@ -883,7 +908,9 @@ struct CoachView: View {
 
     private var privacyFootnote: some View {
         Label {
-            Text(coach.provider == .custom
+            Text(coach.provider == .chatGPT
+                 ? "This is the only feature that leaves \(Platform.deviceNounPhrase). When you ask, it sends your question and a summary of your metrics to OpenAI through your ChatGPT account. Nothing is sent until you ask."
+                 : coach.provider == .custom
                  ? "Coach talks only to the server URL you set. Point it at a local model (Ollama, LM Studio, llama.cpp) to keep everything on your own machine. Nothing is sent until you ask."
                  : "This is the only feature that leaves \(Platform.deviceNounPhrase). It sends a summary of your metrics to \(coach.provider.displayName) using your own key. Nothing is sent until you ask.")
                 .font(StrandFont.footnote)

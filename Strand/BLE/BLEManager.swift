@@ -5602,6 +5602,17 @@ public final class BLEManager: NSObject, ObservableObject {
     /// is a note for future refinement; the preset id=2 form is simpler and confirmed to buzz on-device.
     ///
     /// Haptic firing cannot be verified in the simulator (no strap motor). Test on-device only.
+    /// Alarm boost burst (stronger wake): preset pattern 2 repeated `loops` times plus RUN_ALARM, both
+    /// written acknowledged, the same two commands `buzzStrapOnce` uses, just with more repeats.
+    func alarmBoostBurst(loops: UInt8) {
+        send(.runHapticsPattern, payload: [2, loops, 0, 0, 0], writeType: .withResponse)
+        if selectedModel.deviceFamily == .whoop5 {
+            send(.runAlarm, payload: AlarmPayload.runAlarmRev2(), writeType: .withResponse)
+        } else {
+            send(.runAlarm, payload: [0x01], writeType: .withResponse)
+        }
+    }
+
     func buzzStrapOnce() {
         send(.runHapticsPattern, payload: [2, 3, 0, 0, 0], writeType: .withResponse)  // patternId=2, 3 loops (5/MG: send() remaps to the maverick notify buzz)
         if selectedModel.deviceFamily == .whoop5 {

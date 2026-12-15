@@ -6,6 +6,7 @@ import StrandAnalytics
 import StrandImport
 import OuraProtocol
 #if os(iOS)
+import UIKit
 import UserNotifications
 #endif
 
@@ -314,6 +315,8 @@ final class AppModel: ObservableObject {
             // PR #577 (iOS): mirror the strap's wake buzz to a local notification so a phone-in-pocket
             // user still gets woken; no-op on macOS / when wrist alerts are off.
             AppModel.postSmartAlarm()
+            // Stronger wake: follow the strap's fixed-strength alarm buzz with extra bursts (if enabled).
+            self.startAlarmBoost()
             self.applySmartAlarm()
         }
         // Strap battery alerts (#368): low-battery warning + full-charge note. The notifier self-gates
@@ -1793,6 +1796,11 @@ final class AppModel: ObservableObject {
     var strapDoubleTapOverride: (@MainActor () -> Void)?
 
     private func handleDoubleTap() {
+        // A double-tap during an alarm boost stops it (the strap reports double-taps, not single taps).
+        if stopAlarmBoost() {
+            live.append(log: Self.stamped("Double-tap → alarm boost stopped"))
+            return
+        }
         let now = Date()
         let since = now.timeIntervalSince(lastDoubleTapAt)
         guard since > 1.2 else {   // debounce repeats
@@ -1807,6 +1815,67 @@ final class AppModel: ObservableObject {
         }
         live.append(log: Self.stamped("Double-tap → \(behavior.doubleTapAction.label)"))
         runMacAction(behavior.doubleTapAction, shortcut: behavior.doubleTapShortcut)
+    }
+
+    // MARK: Alarm boost (stronger wake)
+
+    /// UserDefaults key: 0 = off, 1 = Strong, 2 = Max.
+    static let alarmBoostLevelKey = "alarm.boostLevel"
+    private var alarmBoostTask: Task<Void, Never>?
+    #if os(iOS)
+    private var alarmBoostBackgroundID: UIBackgroundTaskIdentifier = .invalid
+    #endif
+
+    /// The WHOOP 4.0 firmware alarm buzz has a fixed strength, so a stronger wake is made by following it
+    /// with extra buzz bursts about 4 s apart: Strong = 5 bursts, Max = 8 longer bursts (roughly 20 / 32 s).
+    /// Runs when the strap reports its alarm fired (event 57) while connected, or from the Test button.
+    /// A strap double-tap stops it early.
+    func startAlarmBoost(test: Bool = false) {
+        let level = UserDefaults.standard.integer(forKey: Self.alarmBoostLevelKey)
+        guard level > 0 || test else { return }
+        let isMax = level >= 2
+        let bursts = isMax ? 8 : 5
+        let loops: UInt8 = isMax ? 6 : 4
+        alarmBoostTask?.cancel()
+        beginAlarmBoostBackgroundTime()
+        live.append(log: Self.stamped("Alarm boost: \(bursts) extra buzz bursts\(test ? " (test)" : ""), double-tap the strap to stop"))
+        alarmBoostTask = Task { [weak self] in
+            for i in 0..<bursts {
+                guard let self, !Task.isCancelled else { return }
+                self.ble.alarmBoostBurst(loops: loops)
+                if i < bursts - 1 { try? await Task.sleep(nanoseconds: 4_000_000_000) }
+            }
+            self?.finishAlarmBoost()
+        }
+    }
+
+    /// Stops a running boost. Returns false when none was running.
+    @discardableResult
+    func stopAlarmBoost() -> Bool {
+        guard let task = alarmBoostTask else { return false }
+        task.cancel()
+        finishAlarmBoost()
+        return true
+    }
+
+    private func finishAlarmBoost() {
+        alarmBoostTask = nil
+        #if os(iOS)
+        if alarmBoostBackgroundID != .invalid {
+            UIApplication.shared.endBackgroundTask(alarmBoostBackgroundID)
+            alarmBoostBackgroundID = .invalid
+        }
+        #endif
+    }
+
+    /// Ask iOS for extra background time so the bursts aren't cut off if the alarm event woke the app.
+    private func beginAlarmBoostBackgroundTime() {
+        #if os(iOS)
+        guard alarmBoostBackgroundID == .invalid else { return }
+        alarmBoostBackgroundID = UIApplication.shared.beginBackgroundTask(withName: "NOOP alarm boost") { [weak self] in
+            Task { @MainActor in self?.stopAlarmBoost() }
+        }
+        #endif
     }
 
     /// Run a configured Mac action. In-app actions (buzz/moment) stay on-device; lock + shortcuts

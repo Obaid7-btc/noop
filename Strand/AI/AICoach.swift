@@ -207,6 +207,15 @@ final class AICoachEngine: ObservableObject {
             // happens. Twin of the Kotlin `selectProvider`.
             errorText = nil
             keyRejected = false
+            if provider == .chatGPT, ChatGPTAuth.shared.isSignedIn {
+                Task { [weak self] in
+                    guard let self else { return }
+                    await self.refreshModels(silent: true)
+                    if self.provider == .chatGPT, self.model.isEmpty, let first = self.availableModels.first(where: { !$0.isEmpty }) {
+                        self.model = first
+                    }
+                }
+            }
         }
     }
     @Published var model: String {
@@ -406,11 +415,20 @@ final class AICoachEngine: ObservableObject {
     /// True once the coach can actually send: a stored key for the cloud providers, or, for the
     /// Custom (local) provider, a committed base URL (a key is optional there, as local servers
     /// usually need none). Gates the setup card vs. the live chat.
-    var isConfigured: Bool { provider == .custom ? customConnected : hasKey }
+    var isConfigured: Bool {
+        switch provider {
+        case .custom:  return customConnected
+        case .chatGPT: return ChatGPTAuth.shared.isSignedIn
+        default:       return hasKey
+        }
+    }
 
     /// The key to send with a request: the stored key, or an empty string for the keyless Custom
     /// provider. `nil` means "not configured", the caller surfaces `.noKey`.
     private var resolvedKey: String? {
+        // ChatGPT signs in with OAuth; ChatGPTClient fetches its own fresh token per request, and a
+        // stored API key is never sent there.
+        if provider == .chatGPT { return ChatGPTAuth.shared.isSignedIn ? "" : nil }
         if let k = AIKeyStore.read() {
             // Only send the stored key to the provider it was SAVED for, never Bearer one provider's
             // key (e.g. a cloud OpenAI/Anthropic secret) to another provider's endpoint, above all the
@@ -440,10 +458,42 @@ final class AICoachEngine: ObservableObject {
         }
     }
 
+    /// True while the ChatGPT sign-in sheet is open (drives the setup card's button label).
+    @Published private(set) var chatGPTSigningIn = false
+
+    /// "Continue with ChatGPT": run OpenAI's sign-in, then load this account's model list and pick a
+    /// model if none is chosen yet. Errors land in `errorText` on the setup card.
+    func connectChatGPT() async {
+        guard !chatGPTSigningIn else { return }
+        errorText = nil
+        chatGPTSigningIn = true
+        defer { chatGPTSigningIn = false }
+        do {
+            try await ChatGPTAuth.shared.signIn()
+        } catch {
+            if case ChatGPTAuthError.cancelled = error {} else {
+                errorText = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            }
+            objectWillChange.send()
+            if !ChatGPTAuth.shared.isSignedIn { return }
+        }
+        objectWillChange.send()
+        await refreshModels()
+        if provider == .chatGPT, model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !availableModels.contains(model), let first = availableModels.first(where: { !$0.isEmpty }) {
+            model = first
+        }
+    }
+
     /// Disconnect entirely: forget any stored key and un-commit the Custom provider. The base URL is
     /// kept so reconnecting pre-fills it.
     func disconnect() {
-        AIKeyStore.clear()
+        if provider == .chatGPT {
+            // Only the ChatGPT sign-in is retired; an API key saved for another provider stays.
+            ChatGPTAuth.shared.signOut()
+        } else {
+            AIKeyStore.clear()
+        }
         customConnected = false
         // Retire the transcript with the connection. Kotlin has done this since the method existed
         // (CoachViewModel.disconnect) and this side never did, so returning to the setup screen on Apple
@@ -558,7 +608,7 @@ final class AICoachEngine: ObservableObject {
     /// Only the LIST moves. The selected model is never changed underneath the user. Kotlin twin:
     /// `CoachViewModel.refreshModelsIfStale`.
     func refreshModelsIfStale() async {
-        guard provider != .custom, hasKey else { return }
+        guard provider != .custom, provider == .chatGPT ? ChatGPTAuth.shared.isSignedIn : hasKey else { return }
         let last = UserDefaults.standard.double(forKey: Self.modelsRefreshedKey(provider))
         guard Self.isCatalogueStale(last: last, now: Date().timeIntervalSince1970) else { return }
         await refreshModels(silent: true)

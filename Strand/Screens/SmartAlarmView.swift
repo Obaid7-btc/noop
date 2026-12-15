@@ -21,6 +21,8 @@ struct SmartAlarmView: View {
     // alarm over BLE) and the behavior store (the alarm's persisted on/time/weekdays).
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var behavior: BehaviorStore
+    /// Stronger wake level: 0 = Normal (strap only), 1 = Strong, 2 = Max. Read by AppModel.startAlarmBoost.
+    @AppStorage(AppModel.alarmBoostLevelKey) private var alarmBoostLevel = 0
 
     @State private var windDownOn = WindDownNudge.isEnabled
     /// Shown when the user flips the nudge on but notifications are denied at the OS level — the reminder
@@ -50,6 +52,7 @@ struct SmartAlarmView: View {
             VStack(alignment: .leading, spacing: NoopMetrics.sectionGap) {
                 windowHero
                 strapAlarmCard
+                if behavior.smartAlarmEnabled { alarmBoostCard }
                 strapRejectedCard   // #34: only shows when the strap keeps refusing the alarm
                 honestyCard
                 windDownCard
@@ -323,6 +326,44 @@ struct SmartAlarmView: View {
             .onChangeCompat(of: behavior.smartAlarmEnabled) { _ in model.applySmartAlarm() }
             .onChangeCompat(of: behavior.smartAlarmMinutes) { _ in model.applySmartAlarm() }
             .onChangeCompat(of: behavior.smartAlarmWeekdays) { _ in model.applySmartAlarm() }
+        }
+    }
+
+    /// Stronger wake: the strap's own alarm buzz has a fixed strength, so NOOP follows it with extra
+    /// buzz bursts. Needs the phone connected to the strap at wake time. Double-tap the strap to stop.
+    private var alarmBoostCard: some View {
+        StrandCard(padding: 20, tint: alarmBoostLevel > 0 ? StrandPalette.accent : nil) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 10) {
+                    Image(systemName: "waveform.path")
+                        .foregroundStyle(StrandPalette.accent)
+                        .accessibilityHidden(true)
+                    Text("Stronger wake")
+                        .font(StrandFont.headline)
+                        .foregroundStyle(StrandPalette.textPrimary)
+                }
+                Picker("Alarm strength", selection: $alarmBoostLevel) {
+                    Text("Normal").tag(0)
+                    Text("Strong").tag(1)
+                    Text("Max").tag(2)
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .accessibilityLabel("Alarm strength")
+                Text(alarmBoostLevel == 0
+                     ? "Normal uses only the strap's own alarm buzz."
+                     : "When the strap alarm goes off, NOOP adds \(alarmBoostLevel >= 2 ? "8 longer" : "5") extra buzz bursts. Double-tap the strap to stop them. Works when your phone is connected to the strap at wake time, so keep NOOP running and Bluetooth on.")
+                    .font(StrandFont.footnote)
+                    .foregroundStyle(StrandPalette.textTertiary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button {
+                    model.startAlarmBoost(test: true)
+                } label: {
+                    Text("Test stronger wake now")
+                }
+                .buttonStyle(NoopButtonStyle(.secondary, fullWidth: true))
+            }
         }
     }
 
