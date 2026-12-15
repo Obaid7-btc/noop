@@ -218,6 +218,76 @@ struct StrandiOSApp: App {
 
     // Split out of `body` so the iOS 16 build type-checks it in reasonable time (one long
     // modifier chain exceeded the compiler's limit once the deployment target was lowered).
+    /// Scene-phase work (was the body of `.onChange(of: scenePhase, initial: true)`), factored out
+    /// so the iOS 16 build can call it from both the Scene onChange and the initial onAppear.
+    private func handleScenePhase(_ phase: ScenePhase) {
+        if phase == .active {
+            CoachBriefScheduler.activateIfEnabled { await model.coach.generateBrief() }
+            model.drainPendingIntents(router: router)
+            // iOS starts a Lift Log banner only for an app on screen, so a banner lost while NOOP was in
+            // the background comes back now, whether or not the strap is sending anything.
+            pushLiftActivity()
+            // Only the foreground may start the live heart rate banner: offer it now.
+            liveActivity.appBecameActive()
+            // End a "Connecting…" sync island whose sync never came, rather than leave it greyed.
+            SyncLiveActivityController.shared.reconcile(live: model.live)
+            // Re-arm the strap's smart alarm on foreground: the firmware alarm is a single instant
+            // and iOS can't re-arm it while suspended, so it would otherwise fire once and stop.
+            model.applySmartAlarm()
+            // #267: pull a reasonably fresh sync on open rather than waiting for the 900s periodic
+            // timer or an incidental reconnect. Floored at 90s and never clock/empty-streak-suppressed
+            // (BackfillPolicy.shouldRun's .foreground case), so this is a safe no-op on rapid re-opens.
+            model.ble.requestSync(.foreground)
+            // #1538: settle a re-score an earlier background attempt could not finish, rather than
+            // waiting on the 15-minute idle tick now that there is a foreground with no suspension
+            // deadline. A no-op unless one is genuinely outstanding.
+            //
+            // Its OWN task, deliberately. This pass is minutes long on the installs that need it —
+            // that is the whole reason it was deferred — and the sequential block below owns Health
+            // sync, the widget snapshot and the watch push. Awaiting it there would leave the widget
+            // and the watch showing stale numbers for the entire re-score every time the app is
+            // opened, which is a worse regression than the bug being fixed. `analyzeRecent`
+            // serialises itself, so overlapping with the sync this foreground also kicks off is safe.
+            Task { await model.runDeferredRescoreIfOwed() }
+            Task {
+                health.refreshAuthIfPreviouslyGranted()
+                HealthWritebackBackgroundScheduler.updateSchedule(
+                    isAuthorized: health.auth == .authorized)
+                await HealthSyncRefreshCoordinator.run(
+                    sync: { await health.sync() },
+                    refresh: {
+                        await model.refreshAfterAppleHealthSync(
+                            authorized: health.auth == .authorized)
+                    }
+                )
+                await WidgetSnapshot.publish(from: model)
+                // Push the wrist on the SAME refresh as the Home-screen widget so the watch, the
+                // widget and Today never disagree about which day they describe. Without this the
+                // watch only ever holds placeholder data on a real device.
+                await watch.pushLatest(from: model)
+            }
+        } else if phase == .background {
+            // Re-submit on every transition because iOS may discard an old best-effort request.
+            HealthWritebackBackgroundScheduler.updateSchedule(
+                isAuthorized: health.auth == .authorized)
+            // #1538: same reasoning for the re-score continuation, plus one case of its own. A pass
+            // can be left owed with NOTHING scheduled — a foreground pass killed by a force-quit
+            // never runs the deferral path that submits the request, and iOS can discard a request
+            // that was submitted. Without this the work would wait for the next offload to defer it
+            // or the next launch to drain it. Re-submitting on the way out costs nothing when
+            // nothing is owed, because it is skipped entirely.
+            if RescoreBackgroundScheduler.isRescoreOwed { RescoreBackgroundScheduler.schedule() }
+            // #114: capture the LAST in-app live state on the way out so the Home widget matches what
+            // the user just saw — its battery/HR/score otherwise lag to the last FOREGROUND refreshSeq
+            // bump. One reload per app-exit is low-frequency and well within WidgetKit's daily budget.
+            Task { await WidgetSnapshot.publish(from: model) }
+            // #155: refresh the Documents/noop_sync.txt drop file the user's Siri Shortcut logs
+            // into Apple Health. Gated inside writeIfEnabled on the opt-in default (OFF) — a
+            // no-op until the user turns on Shortcuts Export.
+            Task { await ShortcutHealthExport.writeIfEnabled(repo: model.repo) }
+        }
+    }
+
     private var styledRoot: some View {
         iOSRootView()
             .environmentObject(model)
@@ -249,6 +319,7 @@ struct StrandiOSApp: App {
 
     private var hookedRoot: some View {
         styledRoot
+            .onAppear { handleScenePhase(scenePhase) }
             // `hr` is the value being written: this runs in willSet, when `live.heartRate` still holds the old one.
             .onReceive(model.live.$heartRate) { hr in
                 // The gym banner's own cheap path: no presentation is built here, and a heart rate moves
@@ -355,73 +426,9 @@ struct StrandiOSApp: App {
         // access (it only reads write/share status, never prompts) so background syncs resume; and
         // HealthKitBridge.sync guards on `auth == .authorized`, so the scenePhase trigger stays a
         // safe no-op until the user opts in.
-        .onChangeCompat(of: scenePhase, initial: true) { phase in
-            if phase == .active {
-                CoachBriefScheduler.activateIfEnabled { await model.coach.generateBrief() }
-                model.drainPendingIntents(router: router)
-                // iOS starts a Lift Log banner only for an app on screen, so a banner lost while NOOP was in
-                // the background comes back now, whether or not the strap is sending anything.
-                pushLiftActivity()
-                // Only the foreground may start the live heart rate banner: offer it now.
-                liveActivity.appBecameActive()
-                // End a "Connecting…" sync island whose sync never came, rather than leave it greyed.
-                SyncLiveActivityController.shared.reconcile(live: model.live)
-                // Re-arm the strap's smart alarm on foreground: the firmware alarm is a single instant
-                // and iOS can't re-arm it while suspended, so it would otherwise fire once and stop.
-                model.applySmartAlarm()
-                // #267: pull a reasonably fresh sync on open rather than waiting for the 900s periodic
-                // timer or an incidental reconnect. Floored at 90s and never clock/empty-streak-suppressed
-                // (BackfillPolicy.shouldRun's .foreground case), so this is a safe no-op on rapid re-opens.
-                model.ble.requestSync(.foreground)
-                // #1538: settle a re-score an earlier background attempt could not finish, rather than
-                // waiting on the 15-minute idle tick now that there is a foreground with no suspension
-                // deadline. A no-op unless one is genuinely outstanding.
-                //
-                // Its OWN task, deliberately. This pass is minutes long on the installs that need it —
-                // that is the whole reason it was deferred — and the sequential block below owns Health
-                // sync, the widget snapshot and the watch push. Awaiting it there would leave the widget
-                // and the watch showing stale numbers for the entire re-score every time the app is
-                // opened, which is a worse regression than the bug being fixed. `analyzeRecent`
-                // serialises itself, so overlapping with the sync this foreground also kicks off is safe.
-                Task { await model.runDeferredRescoreIfOwed() }
-                Task {
-                    health.refreshAuthIfPreviouslyGranted()
-                    HealthWritebackBackgroundScheduler.updateSchedule(
-                        isAuthorized: health.auth == .authorized)
-                    await HealthSyncRefreshCoordinator.run(
-                        sync: { await health.sync() },
-                        refresh: {
-                            await model.refreshAfterAppleHealthSync(
-                                authorized: health.auth == .authorized)
-                        }
-                    )
-                    await WidgetSnapshot.publish(from: model)
-                    // Push the wrist on the SAME refresh as the Home-screen widget so the watch, the
-                    // widget and Today never disagree about which day they describe. Without this the
-                    // watch only ever holds placeholder data on a real device.
-                    await watch.pushLatest(from: model)
-                }
-            } else if phase == .background {
-                // Re-submit on every transition because iOS may discard an old best-effort request.
-                HealthWritebackBackgroundScheduler.updateSchedule(
-                    isAuthorized: health.auth == .authorized)
-                // #1538: same reasoning for the re-score continuation, plus one case of its own. A pass
-                // can be left owed with NOTHING scheduled — a foreground pass killed by a force-quit
-                // never runs the deferral path that submits the request, and iOS can discard a request
-                // that was submitted. Without this the work would wait for the next offload to defer it
-                // or the next launch to drain it. Re-submitting on the way out costs nothing when
-                // nothing is owed, because it is skipped entirely.
-                if RescoreBackgroundScheduler.isRescoreOwed { RescoreBackgroundScheduler.schedule() }
-                // #114: capture the LAST in-app live state on the way out so the Home widget matches what
-                // the user just saw — its battery/HR/score otherwise lag to the last FOREGROUND refreshSeq
-                // bump. One reload per app-exit is low-frequency and well within WidgetKit's daily budget.
-                Task { await WidgetSnapshot.publish(from: model) }
-                // #155: refresh the Documents/noop_sync.txt drop file the user's Siri Shortcut logs
-                // into Apple Health. Gated inside writeIfEnabled on the opt-in default (OFF) — a
-                // no-op until the user turns on Shortcuts Export.
-                Task { await ShortcutHealthExport.writeIfEnabled(repo: model.repo) }
-            }
-        }
+        // iOS 16: Scene.onChange(of:initial:) is iOS 17-only, so use the iOS 14 Scene overload and
+        // run the initial pass from the root view's onAppear (see hookedRoot / handleScenePhase).
+        .onChange(of: scenePhase) { phase in handleScenePhase(phase) }
     }
 
     /// Map the running session onto the Lock Screen banner.
