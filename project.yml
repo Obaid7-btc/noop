@@ -206,7 +206,7 @@ targets:
   NOOPiOS:
     type: application
     platform: iOS
-    deploymentTarget: "16.2"
+    deploymentTarget: "16.4"
     sources:
       - path: Strand
         excludes:
@@ -375,7 +375,7 @@ targets:
   NOOPiOSWidgets:
     type: app-extension
     platform: iOS
-    deploymentTarget: "16.2"
+    deploymentTarget: "16.4"
     sources:
       - path: StrandiOSWidgets
         excludes:
