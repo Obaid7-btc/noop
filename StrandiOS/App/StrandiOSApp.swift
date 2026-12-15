@@ -216,105 +216,115 @@ struct StrandiOSApp: App {
         }
     }
 
+    // Split out of `body` so the iOS 16 build type-checks it in reasonable time (one long
+    // modifier chain exceeded the compiler's limit once the deployment target was lowered).
+    private var styledRoot: some View {
+        iOSRootView()
+            .environmentObject(model)
+            .environmentObject(model.ble)   // #334: Today pull-to-sync reads BLEManager (no HR churn)
+            .environmentObject(model.live)
+            .environmentObject(model.repo)
+            .environmentObject(model.profile)
+            .environmentObject(model.behavior)
+            .environmentObject(model.intelligence)
+            .environmentObject(model.coach)
+            .environmentObject(health)
+            .environmentObject(router)
+            .environmentObject(UpdateStore.shared)
+            .environmentObject(liftSession)
+            // v5 L3: the shared stress check-in nudge surface, so the Breathe screen's passive
+            // card observes the SAME instance the central detector (AppModel.evaluateStress) posts to.
+            .environment(\.stressNudgeCenter, model.stressNudgeCenter)
+            .preferredColorScheme(AppearanceMode.resolve(appearanceRaw).colorScheme)
+            // Match SwiftUI format styles to the localization selected by the app's bundles. Language
+            // changes are process-wide on Apple and are applied after the documented reopen.
+            .environment(\.locale, AppLanguage.activeLocale)
+            .chartStyle(chartStyleRaw)
+            .noopAccent(accentRaw, customHex: accentCustomHex)
+            // Dynamic Type now scales the prose/label roles (StrandFont). Cap the upper end so the
+            // fixed-geometry tiles/gauges stay legible at the largest accessibility sizes rather than
+            // clipping; the common Larger-Text range still scales fully.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+    }
+
+    private var hookedRoot: some View {
+        styledRoot
+            // `hr` is the value being written: this runs in willSet, when `live.heartRate` still holds the old one.
+            .onReceive(model.live.$heartRate) { hr in
+                // The gym banner's own cheap path: no presentation is built here, and a heart rate moves
+                // the banner only when `LiftBannerPushPolicy` says it is worth a push. Everything else
+                // about the session pushes through `pushLiftActivity` below, carrying the current number.
+                liftActivity.updateHeartRate(model.live.connected ? (model.bpm ?? hr) : nil)
+            }
+            // The gym session's own banner follows each change to the session once it has landed —
+            // a stage, typed numbers, a rest's end — and the heart rate above; the controller decides
+            // what is worth pushing, and the banner's clocks tick on their own. A strap step is pushed
+            // at once, with its light-up alert, below.
+            .onReceive(liftSession.changesSettled) { _ in pushLiftActivity() }
+            // A strap double-tap lights the Lock Screen on the step it took.
+            .onReceive(liftSession.strapStepTaken) { _ in pushLiftActivity(alert: true) }
+            // #911/#759: republish the Home/Lock-Screen widget whenever the dashboard caches actually
+            // change mid-session. The only other publish site is the scenePhase .active handler, so
+            // during a long foreground session the widget froze at the last-foreground snapshot while
+            // Today and the Live Activity kept updating. `refreshSeq` is diff-guarded (Repository.refresh
+            // skips the bump when the merged caches are byte-identical) and refresh() assigns every cache
+            // BEFORE bumping the seq, so this publish always reads fresh data. `dropFirst()` skips the
+            // publisher's attach-time replay of the current value; the .active publish already covers
+            // launch. BUDGET: this app runs with bluetooth-central, so the process is NOT suspended in
+            // the background, and the 15-minute analyze tick + backfill-completion refreshes bump the
+            // seq back there too, where WidgetKit reloads DO count against the daily budget. Hence the
+            // foreground gate: publish only while .active (foreground-initiated reloads are budget
+            // exempt); a background bump is covered by the widget's own 15-minute timeline policy and
+            // by the .active republish on return.
+            .onReceive(model.repo.$refreshSeq.dropFirst()) { _ in
+                guard scenePhase == .active else { return }
+                Task { await WidgetSnapshot.publish(from: model) }
+                // The watch rides the same active-only hook because the bridge now SELF-THROTTLES
+                // (30-minute spacing + headline-change dedup, both must pass, see WatchSessionBridge),
+                // so a refresh storm can't burn the ~50/day complication transfer budget.
+                Task { await watch.pushLatest(from: model) }
+            }
+            // #114: strap battery % and connection are LIVE (model.live), not repo-cache, so they never
+            // bump refreshSeq — the widget's battery would otherwise never move while the app is open
+            // (the "battery not updating" report). Republish on those too, foreground-gated. Both are
+            // low-frequency (battery ~every 8 min; connection flips are rare), so no throttle is needed
+            // and foreground-initiated reloads are budget-exempt. dropFirst() skips the attach replay.
+            .onReceive(model.live.$batteryPct.dropFirst()) { _ in
+                guard scenePhase == .active else { return }
+                Task { await WidgetSnapshot.publishLive(from: model) }
+            }
+            .onReceive(model.live.$connected.dropFirst()) { _ in
+                guard scenePhase == .active else { return }
+                Task { await WidgetSnapshot.publishLive(from: model) }
+            }
+            // #114 (follow-up): `WidgetSnapshot.bpm` reads `model.bpm` (WidgetPublish.swift), the
+            // smoothed live HR — same LIVE-not-repo-cache category as battery/connected above, so it
+            // has the same gap: nothing bumped `refreshSeq` while a heart-rate stream was live, so the
+            // widget's HR froze at the last foreground snapshot for the rest of the session. UNLIKE
+            // battery/connection, HR is HIGH-frequency (the smoothed median moves every few seconds
+            // under activity), so — unlike the ungated hooks above — this one is throttled through
+            // `HRPublishThrottle` (60 s, mirroring Android's PushGate HR cadence). `publishLive` then
+            // updates the saved live fields without re-reading the full Rest series, while the throttle
+            // still bounds the App-Group writes + WidgetKit timeline reloads.
+            .onReceive(model.$bpm.dropFirst()) { _ in
+                guard scenePhase == .active else { return }
+                guard WidgetSnapshot.HRPublishThrottle.admit() else { return }
+                Task { await WidgetSnapshot.publishLive(from: model) }
+            }
+            .onChange(of: effortScaleRaw) { _ in
+                guard scenePhase == .active else { return }
+                Task { await WidgetSnapshot.publish(from: model) }
+            }
+            // Apple Health is explicitly opt-in. Once any write type is authorized, keep one
+            // best-effort BGAppRefresh request armed; revoking all write access cancels it.
+            .onChange(of: health.auth) { auth in
+                HealthWritebackBackgroundScheduler.updateSchedule(isAuthorized: auth == .authorized)
+            }
+    }
+
     var body: some Scene {
         WindowGroup {
-            iOSRootView()
-                .environmentObject(model)
-                .environmentObject(model.ble)   // #334: Today pull-to-sync reads BLEManager (no HR churn)
-                .environmentObject(model.live)
-                .environmentObject(model.repo)
-                .environmentObject(model.profile)
-                .environmentObject(model.behavior)
-                .environmentObject(model.intelligence)
-                .environmentObject(model.coach)
-                .environmentObject(health)
-                .environmentObject(router)
-                .environmentObject(UpdateStore.shared)
-                .environmentObject(liftSession)
-                // v5 L3: the shared stress check-in nudge surface, so the Breathe screen's passive
-                // card observes the SAME instance the central detector (AppModel.evaluateStress) posts to.
-                .environment(\.stressNudgeCenter, model.stressNudgeCenter)
-                .preferredColorScheme(AppearanceMode.resolve(appearanceRaw).colorScheme)
-                // Match SwiftUI format styles to the localization selected by the app's bundles. Language
-                // changes are process-wide on Apple and are applied after the documented reopen.
-                .environment(\.locale, AppLanguage.activeLocale)
-                .chartStyle(chartStyleRaw)
-                .noopAccent(accentRaw, customHex: accentCustomHex)
-                // Dynamic Type now scales the prose/label roles (StrandFont). Cap the upper end so the
-                // fixed-geometry tiles/gauges stay legible at the largest accessibility sizes rather than
-                // clipping; the common Larger-Text range still scales fully.
-                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-                // `hr` is the value being written: this runs in willSet, when `live.heartRate` still holds the old one.
-                .onReceive(model.live.$heartRate) { hr in
-                    // The gym banner's own cheap path: no presentation is built here, and a heart rate moves
-                    // the banner only when `LiftBannerPushPolicy` says it is worth a push. Everything else
-                    // about the session pushes through `pushLiftActivity` below, carrying the current number.
-                    liftActivity.updateHeartRate(model.live.connected ? (model.bpm ?? hr) : nil)
-                }
-                // The gym session's own banner follows each change to the session once it has landed —
-                // a stage, typed numbers, a rest's end — and the heart rate above; the controller decides
-                // what is worth pushing, and the banner's clocks tick on their own. A strap step is pushed
-                // at once, with its light-up alert, below.
-                .onReceive(liftSession.changesSettled) { _ in pushLiftActivity() }
-                // A strap double-tap lights the Lock Screen on the step it took.
-                .onReceive(liftSession.strapStepTaken) { _ in pushLiftActivity(alert: true) }
-                // #911/#759: republish the Home/Lock-Screen widget whenever the dashboard caches actually
-                // change mid-session. The only other publish site is the scenePhase .active handler, so
-                // during a long foreground session the widget froze at the last-foreground snapshot while
-                // Today and the Live Activity kept updating. `refreshSeq` is diff-guarded (Repository.refresh
-                // skips the bump when the merged caches are byte-identical) and refresh() assigns every cache
-                // BEFORE bumping the seq, so this publish always reads fresh data. `dropFirst()` skips the
-                // publisher's attach-time replay of the current value; the .active publish already covers
-                // launch. BUDGET: this app runs with bluetooth-central, so the process is NOT suspended in
-                // the background, and the 15-minute analyze tick + backfill-completion refreshes bump the
-                // seq back there too, where WidgetKit reloads DO count against the daily budget. Hence the
-                // foreground gate: publish only while .active (foreground-initiated reloads are budget
-                // exempt); a background bump is covered by the widget's own 15-minute timeline policy and
-                // by the .active republish on return.
-                .onReceive(model.repo.$refreshSeq.dropFirst()) { _ in
-                    guard scenePhase == .active else { return }
-                    Task { await WidgetSnapshot.publish(from: model) }
-                    // The watch rides the same active-only hook because the bridge now SELF-THROTTLES
-                    // (30-minute spacing + headline-change dedup, both must pass, see WatchSessionBridge),
-                    // so a refresh storm can't burn the ~50/day complication transfer budget.
-                    Task { await watch.pushLatest(from: model) }
-                }
-                // #114: strap battery % and connection are LIVE (model.live), not repo-cache, so they never
-                // bump refreshSeq — the widget's battery would otherwise never move while the app is open
-                // (the "battery not updating" report). Republish on those too, foreground-gated. Both are
-                // low-frequency (battery ~every 8 min; connection flips are rare), so no throttle is needed
-                // and foreground-initiated reloads are budget-exempt. dropFirst() skips the attach replay.
-                .onReceive(model.live.$batteryPct.dropFirst()) { _ in
-                    guard scenePhase == .active else { return }
-                    Task { await WidgetSnapshot.publishLive(from: model) }
-                }
-                .onReceive(model.live.$connected.dropFirst()) { _ in
-                    guard scenePhase == .active else { return }
-                    Task { await WidgetSnapshot.publishLive(from: model) }
-                }
-                // #114 (follow-up): `WidgetSnapshot.bpm` reads `model.bpm` (WidgetPublish.swift), the
-                // smoothed live HR — same LIVE-not-repo-cache category as battery/connected above, so it
-                // has the same gap: nothing bumped `refreshSeq` while a heart-rate stream was live, so the
-                // widget's HR froze at the last foreground snapshot for the rest of the session. UNLIKE
-                // battery/connection, HR is HIGH-frequency (the smoothed median moves every few seconds
-                // under activity), so — unlike the ungated hooks above — this one is throttled through
-                // `HRPublishThrottle` (60 s, mirroring Android's PushGate HR cadence). `publishLive` then
-                // updates the saved live fields without re-reading the full Rest series, while the throttle
-                // still bounds the App-Group writes + WidgetKit timeline reloads.
-                .onReceive(model.$bpm.dropFirst()) { _ in
-                    guard scenePhase == .active else { return }
-                    guard WidgetSnapshot.HRPublishThrottle.admit() else { return }
-                    Task { await WidgetSnapshot.publishLive(from: model) }
-                }
-                .onChange(of: effortScaleRaw) { _ in
-                    guard scenePhase == .active else { return }
-                    Task { await WidgetSnapshot.publish(from: model) }
-                }
-                // Apple Health is explicitly opt-in. Once any write type is authorized, keep one
-                // best-effort BGAppRefresh request armed; revoking all write access cancels it.
-                .onChange(of: health.auth) { auth in
-                    HealthWritebackBackgroundScheduler.updateSchedule(isAuthorized: auth == .authorized)
-                }
+            hookedRoot
                 // #581: the `noop://import-health` deep link the iOS Shortcut opens after building the
                 // HealthKit-free payload. Filter on the host so other future schemes don't trip the
                 // importer; macOS never registers the scheme so this stays iOS-only.
