@@ -613,7 +613,7 @@ struct CoupledView: View {
             #endif
             .toolbar {
                 #if os(iOS)
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
                     Button("Done") { showChargeBreakdown = false }
                         .foregroundStyle(StrandPalette.accent)
                 }

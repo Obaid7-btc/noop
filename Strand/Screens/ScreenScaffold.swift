@@ -89,7 +89,7 @@ struct ScreenScaffold<Content: View, Trailing: View>: View {
         #if os(iOS)
         // Scroll-to-top on an at-root tab re-tap (#198 follow-up). iOS-only: the tab shell is the only
         // driver, and gating here keeps the two-param onChange off macOS 13. Inert until the signal moves.
-        .onChange(of: scrollToTopSignal) { _, _ in
+        .onChangeCompat(of: scrollToTopSignal) { _ in
             withAnimation(.easeOut(duration: 0.35)) { proxy.scrollTo(screenScaffoldTopAnchorID, anchor: .top) }
         }
         #endif

@@ -88,7 +88,7 @@ struct WorkoutSelectionScreen: View {
             }
             .navigationBarTitleDisplayModeCompat()
             .toolbar {
-                ToolbarItem(placement: .topBarTrailingCompat) {
+                ToolbarItem(placement: .navigationBarTrailingCompat) {
                     Button { dismiss() } label: {
                         Image(systemName: "xmark")
                             .font(.system(size: 15, weight: .semibold))
@@ -385,7 +385,7 @@ private extension View {
 private extension ToolbarItemPlacement {
     static var topBarTrailingCompat: ToolbarItemPlacement {
         #if os(iOS)
-        .topBarTrailing
+        .navigationBarTrailing
         #else
         .automatic
         #endif

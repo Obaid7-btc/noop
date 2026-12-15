@@ -30,6 +30,22 @@ public extension View {
             self.legacyOnChange(of: value, perform: action)
         }
     }
+
+    /// iOS-16-safe `onChange(of:initial:)`: on iOS 17 / macOS 14 uses the native
+    /// `initial:` overload; below that, fires once on appear and then on every change.
+    @ViewBuilder
+    func onChangeCompat<V: Equatable>(
+        of value: V,
+        initial: Bool,
+        perform action: @escaping (V) -> Void
+    ) -> some View {
+        if #available(iOS 17.0, macOS 14.0, *) {
+            self.onChange(of: value, initial: initial) { _, newValue in action(newValue) }
+        } else {
+            self.onAppear { if initial { action(value) } }
+                .legacyOnChange(of: value, perform: action)
+        }
+    }
 }
 
 private extension View {

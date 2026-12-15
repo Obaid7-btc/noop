@@ -1,6 +1,9 @@
 import SwiftUI
 import Foundation
 import StrandDesign
+#if os(iOS)
+import UIKit
+#endif
 
 /// Silent haptic HIIT interval timer.
 ///
@@ -45,7 +48,7 @@ struct IntervalTimerView: View {
     // single `.sensoryFeedback`, so even a repeated cue (the 3-2-1 tick three seconds running)
     // re-fires because the trigger value always changes.
     #if os(iOS)
-    private enum HapticCue { case work, rest, tick, done }
+    fileprivate enum HapticCue { case work, rest, tick, done }
     @State private var lastHaptic: HapticCue = .work
     @State private var hapticTick: Int = 0
     #endif
@@ -122,14 +125,7 @@ struct IntervalTimerView: View {
         #if os(iOS)
         // iPhone haptics: one modifier emits a different feel per cue, re-firing on every
         // token bump. Fires regardless of strap bond so the timer is fully usable unstrapped.
-        .sensoryFeedback(trigger: hapticTick) { _, _ in
-            switch lastHaptic {
-            case .work: return .impact(weight: .heavy)      // strong cue into WORK
-            case .rest: return .impact(weight: .light)      // soft cue into REST
-            case .tick: return .selection                   // 3-2-1 countdown tick
-            case .done: return .success                     // session complete
-            }
-        }
+        .modifier(IntervalCueHaptics(trigger: hapticTick, cue: lastHaptic))
         #endif
     }
 
@@ -505,5 +501,37 @@ struct IntervalTimerView: View {
         .environmentObject(LiveState())
         .frame(width: 720, height: 900)
         .preferredColorScheme(.dark)
+}
+#endif
+
+#if os(iOS)
+/// iPhone interval-timer haptics. iOS 17+ uses `.sensoryFeedback`; iOS 16 falls back to
+/// UIKit feedback generators so the cues still fire on older devices.
+private struct IntervalCueHaptics: ViewModifier {
+    let trigger: Int
+    let cue: IntervalTimerView.HapticCue
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 17.0, *) {
+            content.sensoryFeedback(trigger: trigger) { _, _ in
+                switch cue {
+                case .work: return .impact(weight: .heavy)      // strong cue into WORK
+                case .rest: return .impact(weight: .light)      // soft cue into REST
+                case .tick: return .selection                   // 3-2-1 countdown tick
+                case .done: return .success                     // session complete
+                }
+            }
+        } else {
+            content.onChangeCompat(of: trigger) { _ in
+                switch cue {
+                case .work: UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+                case .rest: UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                case .tick: UISelectionFeedbackGenerator().selectionChanged()
+                case .done: UINotificationFeedbackGenerator().notificationOccurred(.success)
+                }
+            }
+        }
+    }
 }
 #endif

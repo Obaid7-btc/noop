@@ -202,7 +202,7 @@ struct RootTabView: View {
         }
         // Honour a router request: Devices keeps its dedicated sheet; the v5 pillars route through the
         // shared pillar sheet. Cleared so the same tap can fire again later.
-        .onChange(of: router.requestedDestination) { _, dest in
+        .onChangeCompat(of: router.requestedDestination) { dest in
             switch dest {
             case .devices:
                 showDevices = true
@@ -250,7 +250,7 @@ struct RootTabView: View {
             }
         }
         // A screen's top-bar "+" routes here: open the quick-action sheet, then clear the flag.
-        .onChange(of: router.quickActionsRequested) { _, req in
+        .onChangeCompat(of: router.quickActionsRequested) { req in
             if req {
                 withAnimation(Self.sheetEase) { quickAction = .menu }
                 router.quickActionsRequested = false
@@ -261,10 +261,10 @@ struct RootTabView: View {
         .onAppear {
             presentPendingHomeScreenQuickActionIfPossible()
         }
-        .onChange(of: homeScreenQuickActions.pendingAction) { _, _ in
+        .onChangeCompat(of: homeScreenQuickActions.pendingAction) { _ in
             presentPendingHomeScreenQuickActionIfPossible()
         }
-        .onChange(of: homeScreenQuickActionsEnabled) { _, _ in
+        .onChangeCompat(of: homeScreenQuickActionsEnabled) { _ in
             presentPendingHomeScreenQuickActionIfPossible()
         }
         // The running gym session, reachable from ANY tab. It sits above the tab bar rather than
@@ -351,7 +351,7 @@ struct RootTabView: View {
             // transparent nav bar keeps it edge-to-edge instead of an opaque band clipping the top on scroll.
             .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
                     Button("Done") { routedPillar = nil }
                         .foregroundStyle(StrandPalette.accent)
                 }
@@ -404,7 +404,7 @@ struct RootTabView: View {
                 // Hiding the bar background lets the sky stay continuous under the floating Done button.
                 .toolbarBackground(.hidden, for: .navigationBar)
                 .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItem(placement: .navigationBarTrailing) {
                         Button("Done") { quickAction = nil }
                             .foregroundStyle(StrandPalette.accent)
                     }
@@ -423,7 +423,7 @@ struct RootTabView: View {
                 // nav bar keeps it edge-to-edge instead of an opaque band clipping the top on scroll.
                 .toolbarBackground(.hidden, for: .navigationBar)
                 .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItem(placement: .navigationBarTrailing) {
                         Button("Done") { showDevices = false }
                             .foregroundStyle(StrandPalette.accent)
                     }

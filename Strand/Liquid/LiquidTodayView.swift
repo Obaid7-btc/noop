@@ -504,7 +504,7 @@ struct LiquidTodayView: View {
         #endif
         #if os(iOS)
         // Scroll-to-top on an at-root Today re-tap (#198 follow-up); iOS-only — the tab shell is the only driver.
-        .onChange(of: scrollToTopSignal) { _, _ in
+        .onChangeCompat(of: scrollToTopSignal) { _ in
             withAnimation(.easeOut(duration: 0.35)) { proxy.scrollTo(Self.topAnchorID, anchor: .top) }
         }
         #endif
@@ -3179,7 +3179,7 @@ private extension View {
         #if os(iOS)
         self.navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
                     Button("Done", action: done).foregroundStyle(StrandPalette.accent)
                 }
             }

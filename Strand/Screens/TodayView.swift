@@ -1403,7 +1403,7 @@ struct TodayView: View {
                 .background(StrandPalette.surfaceBase.ignoresSafeArea())
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItem(placement: .navigationBarTrailing) {
                         Button("Done") { showSettings = false }.foregroundStyle(StrandPalette.accent)
                     }
                 }
@@ -2242,7 +2242,7 @@ struct TodayView: View {
             #endif
             .toolbar {
                 #if os(iOS)
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
                     Button("Done") { showChargeBreakdown = false }
                         .foregroundStyle(StrandPalette.accent)
                 }
