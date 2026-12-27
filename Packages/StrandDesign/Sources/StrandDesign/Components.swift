@@ -381,29 +381,47 @@ public struct InsightCard: View {
         self.category = category; self.status = status; self.detail = detail; self.statusColor = statusColor; self.tint = tint; self.titleTrailingInset = titleTrailingInset
     }
     public var body: some View {
-        // Defaults the card wash to the status colour so the coaching card sits in the
-        // same colour world as the score it summarises (e.g. gold for Charge). The
-        // insight card reads a touch stronger than a tile: an explicit hue wash
-        // (.14 → .04) + a matching .22 hue border on top of the frosted surface.
-        let hue = tint ?? statusColor
-        _ = hue
         // WHOOP insight callout: dark fill, 1.5pt purple → blue → cyan gradient border, white copy.
-        return VStack(alignment: .leading, spacing: 10) {
-            Text(category).strandOverline()
-                .padding(.trailing, titleTrailingInset)
-            Text(status).font(StrandFont.rounded(24, weight: .bold)).foregroundStyle(StrandPalette.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.trailing, titleTrailingInset)
-            Text(detail).font(StrandFont.subhead).foregroundStyle(StrandPalette.secondaryText)
-                .fixedSize(horizontal: false, vertical: true)
+        cardContent
+            .padding(18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(StrandPalette.insightFill)
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(cardBorder)
+    }
+
+    private var cardContent: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            categoryText
+            statusText
+            detailText
         }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(StrandPalette.insightFill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(StrandPalette.insightBorderGradient, lineWidth: 1.5)
-        )
+    }
+
+    private var categoryText: some View {
+        Text(category)
+            .strandOverline()
+            .padding(.trailing, titleTrailingInset)
+    }
+
+    private var statusText: some View {
+        Text(status)
+            .font(StrandFont.rounded(24, weight: .bold))
+            .foregroundStyle(StrandPalette.textPrimary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.trailing, titleTrailingInset)
+    }
+
+    private var detailText: some View {
+        Text(detail)
+            .font(StrandFont.subhead)
+            .foregroundStyle(StrandPalette.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var cardBorder: some View {
+        RoundedRectangle(cornerRadius: 18, style: .continuous)
+            .stroke(StrandPalette.insightBorderGradient, lineWidth: 1.5)
     }
 }
 
