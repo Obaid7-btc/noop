@@ -139,11 +139,11 @@ struct LiveSessionView: View {
     /// in band and active. Long-press toggles the bpm read-out.
     private var ring: some View {
         ZStack {
-            // Thin outer arc: time held in band this session, filling toward 60 min. Same 240° open
-            // geometry as the gauge (start 150°, span 240°) so the two read as one instrument.
+            // Thin outer arc: time held in band this session, filling toward 60 min. Same full-ring
+            // minus top-gap geometry as the gauge (start -88°, span 356°) so the two read as one instrument.
             Circle()
-                .trim(from: 0, to: heldFraction * (240.0 / 360.0))
-                .rotation(.degrees(150))
+                .trim(from: 0, to: heldFraction * (356.0 / 360.0))
+                .rotation(.degrees(-88))
                 .stroke(StrandPalette.metricCyan.opacity(0.55),
                         style: StrokeStyle(lineWidth: 3, lineCap: .round))
                 .frame(width: ringDiameter + 26, height: ringDiameter + 26)

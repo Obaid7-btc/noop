@@ -46,16 +46,27 @@ public struct GlowRing: View {
     private var filled: CGFloat { appeared ? clamped : 0 }
     private var shown: Double { appeared ? value : 0 }
     private var drawSpring: Animation { .spring(response: 0.9, dampingFraction: 0.86) }
+    /// WHOOP rings leave a small gap at 12 o'clock with a tick notch marking the seam.
+    private let topGapDegrees: Double = 4
+    private var spanFraction: CGFloat { CGFloat(1 - topGapDegrees / 360) }
 
     public var body: some View {
         ZStack {
-            // Clearly-visible full-circle track, so the arc reads as a fraction of a circle (like WHOOP).
+            // Full-circle track (trimmed by the top gap) — reads as "X% of a circle".
             Circle()
-                .stroke(StrandPalette.textPrimary.opacity(0.10),
+                .trim(from: 0, to: spanFraction)
+                .stroke(StrandPalette.ringTrack,
                         style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .rotationEffect(.degrees(-90 + topGapDegrees / 2))
 
-            // Design Reset: NO glow. A flat, crisp solid arc only — the clean Material-style look.
+            // WHOOP-flat: crisp solid arc, no blur/glow.
             arc.stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+
+            // Tick notch at the seam.
+            Capsule()
+                .fill(StrandPalette.textPrimary.opacity(0.85))
+                .frame(width: max(2, lineWidth * 0.22), height: lineWidth * 0.82)
+                .offset(y: -(diameter - lineWidth) / 2)
 
             // Centred rolling number.
             Text(format(shown))
@@ -73,8 +84,10 @@ public struct GlowRing: View {
         .onAppear { appeared = true }
     }
 
-    /// The trimmed arc, drawn from 12 o'clock clockwise.
+    /// The trimmed arc, drawn clockwise from just past 12 o'clock to the seam.
     private var arc: some Shape {
-        Circle().trim(from: 0, to: max(0.0001, filled)).rotation(.degrees(-90))
+        Circle()
+            .trim(from: 0, to: max(0.0001, filled) * spanFraction)
+            .rotation(.degrees(-90 + topGapDegrees / 2))
     }
 }

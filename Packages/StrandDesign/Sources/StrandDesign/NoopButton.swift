@@ -64,7 +64,7 @@ struct NoopButtonAppearance {
         switch kind {
         case .primary:
             fill = StrandPalette.accent
-            label = StrandPalette.goldDeepText   // designated crisp white for text on accent fills
+            label = StrandPalette.goldDeepText   // dark ink on the mint fill (WHOOP CTA)
             border = nil
             usesPanelSurface = false
         case .secondary:
@@ -79,7 +79,7 @@ struct NoopButtonAppearance {
             usesPanelSurface = false
         case .destructive:
             fill = StrandPalette.statusCritical
-            label = StrandPalette.goldDeepText   // crisp white on the critical fill
+            label = Color(hex: "#FFFFFF")        // crisp white on the critical red fill
             border = nil
             usesPanelSurface = false
         }

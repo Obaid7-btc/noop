@@ -13,90 +13,41 @@ import StrandDesign   // NoopMotionState — the shared quiet-motion gate
 
 enum LiquidRender {
 
-    /// A softly sculpted circular progress ring. Geometry is fixed (`radius`, `lineWidth`, arc span);
-    /// this pass only deepens the material — recessed track, frosted inner disc, semantic progress
-    /// gradient — without neon bloom, tip dots, or layout changes.
+    /// WHOOP-style score ring: flat canvas inside, one #242A2E track, a crisp solid arc with round
+    /// caps, a 4° gap at 12 o'clock and the white seam notch. No disc, no bevel, no shadow.
     static func vessel(_ base: GraphicsContext, _ size: CGSize, _ sim: LiquidSim, now: Double, tint: Color) {
-        let diameter = max(2, min(size.width, size.height) - 3)
-        let rect = CGRect(x: (size.width - diameter) / 2, y: (size.height - diameter) / 2,
-                          width: diameter, height: diameter)
+        let diameter = max(2, min(size.width, size.height))
         let center = CGPoint(x: size.width / 2, y: size.height / 2)
-        let radius = diameter * 0.39
-        let lineWidth = max(5, diameter * 0.105)
+        let radius = diameter * 0.42
+        let lineWidth = max(4, diameter * 0.115)
+        let gapDegrees: Double = 4
+        let start = -90.0 + gapDegrees / 2
+        let end = start + 360 - gapDegrees
         let cap = StrokeStyle(lineWidth: lineWidth, lineCap: .round)
         var ctx = base
 
-        // Restrained outer lift — light gray shadow, not deep black.
-        let shadowRect = rect.offsetBy(dx: 0, dy: max(1, diameter * 0.010))
-        ctx.fill(Path(ellipseIn: shadowRect), with: .color(Color.black.opacity(0.14)))
+        // Track — the one ring-track token.
+        var track = Path()
+        track.addArc(center: center, radius: radius, startAngle: .degrees(start),
+                     endAngle: .degrees(end), clockwise: false)
+        ctx.stroke(track, with: .color(StrandPalette.ringTrack), style: cap)
 
-        // One continuous centre disc — soft 3D: light top face, gentle rim shade.
-        // No separate inset circle / hard ring line.
-        ctx.fill(Path(ellipseIn: rect), with: .linearGradient(
-            Gradient(colors: [
-                NoopVisualStyle.surfaceTop,
-                NoopVisualStyle.surfaceBottom
-            ]),
-            startPoint: CGPoint(x: rect.midX, y: rect.minY),
-            endPoint: CGPoint(x: rect.midX, y: rect.maxY)
-        ))
-        // Soft radial lift — brighter near the upper face, slightly deeper at the rim.
-        ctx.fill(Path(ellipseIn: rect), with: .radialGradient(
-            Gradient(stops: [
-                .init(color: Color.white.opacity(0.07), location: 0.00),
-                .init(color: Color.white.opacity(0.02), location: 0.42),
-                .init(color: Color.clear, location: 0.72),
-                .init(color: Color.black.opacity(0.10), location: 1.00)
-            ]),
-            center: CGPoint(x: rect.midX, y: rect.minY + diameter * 0.32),
-            startRadius: 0,
-            endRadius: diameter * 0.52
-        ))
-        // Very soft lower-edge shade for a lightly recessed read.
-        ctx.fill(Path(ellipseIn: rect), with: .linearGradient(
-            Gradient(stops: [
-                .init(color: Color.clear, location: 0.00),
-                .init(color: Color.clear, location: 0.55),
-                .init(color: Color.black.opacity(0.06), location: 1.00)
-            ]),
-            startPoint: CGPoint(x: rect.midX, y: rect.minY),
-            endPoint: CGPoint(x: rect.midX, y: rect.maxY)
-        ))
-
-        let track = fullArc(center: center, radius: radius)
-
-        // Recessed track — gray channel (original border tone), not black.
-        ctx.stroke(track, with: .linearGradient(
-            Gradient(colors: [
-                Color.white.opacity(0.08),
-                NoopVisualStyle.border.opacity(0.18),
-                NoopVisualStyle.border.opacity(0.50)
-            ]),
-            startPoint: CGPoint(x: rect.midX, y: rect.minY),
-            endPoint: CGPoint(x: rect.midX, y: rect.maxY)
-        ), style: StrokeStyle(lineWidth: lineWidth + 1.6, lineCap: .round))
-
-        ctx.stroke(track, with: .color(NoopVisualStyle.border.opacity(0.72)), style: cap)
-
+        // Filled arc.
         let level = max(0, min(1, sim.level))
         if level > 0.004 {
-            let progress = partialArc(center: center, radius: radius, level: level)
-
-            // Contained under-lift — wider stroke, low opacity, no blur.
-            ctx.stroke(progress, with: .color(tint.opacity(0.18)),
-                       style: StrokeStyle(lineWidth: lineWidth + 2.0, lineCap: .round))
-
-            // Progress arc — harsh semantic gradient (visible dark ↔ light bands).
-            ctx.stroke(progress, with: .linearGradient(
-                progressGradient(tint),
-                startPoint: CGPoint(x: rect.minX, y: rect.maxY),
-                endPoint: CGPoint(x: rect.maxX, y: rect.minY)
-            ), style: cap)
+            var prog = Path()
+            prog.addArc(center: center, radius: radius, startAngle: .degrees(start),
+                        endAngle: .degrees(start + (360 - gapDegrees) * level), clockwise: false)
+            ctx.stroke(prog, with: .color(tint), style: cap)
         }
 
-        // Outer instrument rim (unchanged placement).
-        ctx.stroke(Path(ellipseIn: rect.insetBy(dx: 0.5, dy: 0.5)),
-                   with: .color(NoopVisualStyle.borderHighlight.opacity(0.55)), lineWidth: 1)
+        // White seam notch at 12 o'clock.
+        let notchW = max(1.5, lineWidth * 0.22)
+        let notchH = lineWidth * 0.82
+        let notch = Path(roundedRect: CGRect(x: center.x - notchW / 2,
+                                             y: center.y - radius - notchH / 2,
+                                             width: notchW, height: notchH), cornerRadius: notchW / 2)
+        ctx.fill(notch, with: .color(Color.white.opacity(0.85)))
     }
 
     /// Full-span track arc — geometry unchanged from the original vessel.

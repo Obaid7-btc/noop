@@ -386,19 +386,24 @@ public struct InsightCard: View {
         // insight card reads a touch stronger than a tile: an explicit hue wash
         // (.14 → .04) + a matching .22 hue border on top of the frosted surface.
         let hue = tint ?? statusColor
-        // Apple-flat: a plain flat card. Identity comes from the COLOURED status headline alone — no extra
-        // hue-gradient wash, no border (so it reads identical to every other card on the page).
-        return NoopCard(padding: 18, tint: hue) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(category).strandOverline()
-                    .padding(.trailing, titleTrailingInset)
-                Text(status).font(StrandFont.rounded(28, weight: .bold)).foregroundStyle(statusColor)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.trailing, titleTrailingInset)
-                Text(detail).font(StrandFont.subhead).foregroundStyle(StrandPalette.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+        _ = hue
+        // WHOOP insight callout: dark fill, 1.5pt purple → blue → cyan gradient border, white copy.
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(category).strandOverline()
+                .padding(.trailing, titleTrailingInset)
+            Text(status).font(StrandFont.rounded(24, weight: .bold)).foregroundStyle(StrandPalette.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.trailing, titleTrailingInset)
+            Text(detail).font(StrandFont.subhead).foregroundStyle(StrandPalette.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(StrandPalette.insightFill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(StrandPalette.insightBorderGradient, lineWidth: 1.5)
+        )
     }
 }
 

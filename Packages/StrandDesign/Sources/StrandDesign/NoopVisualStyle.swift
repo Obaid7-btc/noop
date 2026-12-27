@@ -7,32 +7,33 @@ import SwiftUI
 // bindings, while cards, gauges, typography, and chrome share one maintainable source of truth.
 
 public enum NoopVisualStyle {
-    // Neutral, low-chroma surfaces sampled from the supplied dark-mode reference.
-    public static let canvas = Color(light: "#F3F4F6", dark: "#1D1E23")
-    public static let surface = Color(light: "#FFFFFF", dark: "#2A2C34")
-    public static let surfaceTop = Color(light: "#FFFFFF", dark: "#30323B")
-    public static let surfaceBottom = Color(light: "#F4F5F7", dark: "#282A31")
-    public static let inset = Color(light: "#E8E9ED", dark: "#23252C")
+    // WHOOP-style surfaces: cool-tinted charcoal canvas, flat #1D2226 cards, hairline borders.
+    // (Dark-only look; light values are kept so the dynamic Color provider still resolves.)
+    public static let canvas = Color(light: "#F3F4F6", dark: "#0B1013")
+    public static let surface = Color(light: "#FFFFFF", dark: "#1D2226")
+    public static let surfaceTop = Color(light: "#FFFFFF", dark: "#242A2E")
+    public static let surfaceBottom = Color(light: "#F4F5F7", dark: "#1D2226")
+    public static let inset = Color(light: "#E8E9ED", dark: "#161B1E")
 
-    public static let border = Color(light: "#D8DAE0", dark: "#373A44")
-    public static let borderHighlight = Color(light: "#FFFFFF", dark: "#4B4E59")
-    public static let divider = Color(light: "#E4E5E9", dark: "#383A43")
+    public static let border = Color(light: "#D8DAE0", dark: "#2A3034")
+    public static let borderHighlight = Color(light: "#FFFFFF", dark: "#38424A")
+    public static let divider = Color(light: "#E4E5E9", dark: "#252B2F")
 
-    public static let primaryText = Color(light: "#17181C", dark: "#F7F7FA")
-    public static let secondaryText = Color(light: "#555861", dark: "#C3C4CA")
-    public static let tertiaryText = Color(light: "#7D808A", dark: "#7D7F88")
+    public static let primaryText = Color(light: "#17181C", dark: "#FFFFFF")
+    public static let secondaryText = Color(light: "#555861", dark: "#9BA4A9")
+    public static let tertiaryText = Color(light: "#7D808A", dark: "#6B7479")
 
-    public static let mint = Color(light: "#149A78", dark: "#69DDB8")
-    public static let mintDeep = Color(light: "#0D765C", dark: "#13A982")
-    public static let mintGlow = Color(light: "#38C99E", dark: "#54E6BD")
+    public static let mint = Color(light: "#149A78", dark: "#00F0A0")
+    public static let mintDeep = Color(light: "#0D765C", dark: "#19EC07")
+    public static let mintGlow = Color(light: "#38C99E", dark: "#00F0A0")
 
-    public static let cardRadius: CGFloat = 22
+    public static let cardRadius: CGFloat = 20
     public static let compactRadius: CGFloat = 16
     public static let pillRadius: CGFloat = 999
     public static let pagePadding: CGFloat = 16
-    public static let cardPadding: CGFloat = 16
-    public static let itemGap: CGFloat = 12
-    public static let sectionGap: CGFloat = 26
+    public static let cardPadding: CGFloat = 18
+    public static let itemGap: CGFloat = 14
+    public static let sectionGap: CGFloat = 28
 }
 
 /// Shared card/panel treatment: a solid surface on iOS, gradient and soft elevation elsewhere.
@@ -66,10 +67,20 @@ public struct NoopPanelSurface: View {
         // This changes decorative depth only; card geometry and the design-system colors stay the same.
         shape
             .fill(NoopVisualStyle.surface)
-            .overlay(shape.strokeBorder(
-                tint?.opacity(0.14) ?? NoopVisualStyle.borderHighlight.opacity(elevated ? 0.9 : 0.65),
-                lineWidth: 0.8
-            ))
+            .overlay {
+                // WHOOP cards stay flat: a barely-there accent wash when a tint is supplied,
+                // plus the one hairline border colour. No glow, no shadow.
+                if let tint {
+                    shape.fill(
+                        LinearGradient(
+                            colors: [tint.opacity(0.07), tint.opacity(0.0)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                }
+            }
+            .overlay(shape.strokeBorder(NoopVisualStyle.border, lineWidth: elevated ? 1.2 : 1))
             .opacity(surfaceOpacity)
         #else
         shape

@@ -67,9 +67,9 @@ public struct BevelGauge: View {
         self.bloomActive = bloomActive
     }
 
-    private let arcSpanDegrees: Double = 240
-    private var startAngle: Angle { .degrees(150) }
-    private var endAngle: Angle { .degrees(150 + arcSpanDegrees) }
+    private let arcSpanDegrees: Double = 356
+    private var startAngle: Angle { .degrees(-88) }
+    private var endAngle: Angle { .degrees(-88 + arcSpanDegrees) }
 
     private var gradient: Gradient { Gradient(stops: stops) }
 
@@ -86,20 +86,22 @@ public struct BevelGauge: View {
             // shape's `animatableData` still animates smoothly (a drawingGroup would freeze it).
             animatedArc
 
+            // WHOOP seam notch at 12 o'clock.
+            Capsule()
+                .fill(StrandPalette.textPrimary.opacity(0.85))
+                .frame(width: max(2, lineWidth * 0.22), height: lineWidth * 0.82)
+                .offset(y: -(diameter - lineWidth) / 2)
+
             if showsLabel { centerLabel }
         }
         .frame(width: diameter, height: diameter)
     }
 
-    /// The non-animating backdrop: frosted disc behind the arc + the faint full-span track "well".
+    /// The non-animating backdrop: flat WHOOP track only (no inner disc, no rim).
     private var staticBackdrop: some View {
-        ZStack {
-            innerDisc
-            // Faint full-span track — the inset "well" the score arc sits in.
-            arcShape(to: 1.0)
-                .stroke(StrandPalette.surfaceInset,
-                        style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
-        }
+        arcShape(to: 1.0)
+            .stroke(StrandPalette.ringTrack,
+                    style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
     }
 
     /// The live layer: the filled gradient arc + its clean end-cap dot (both driven by animatedFraction).
@@ -113,8 +115,8 @@ public struct BevelGauge: View {
                     style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
                 )
 
-            // Clean end-cap dot at the arc tip.
-            if animatedFraction > 0.001 { endCap }
+            // Clean end-cap dot at the arc tip — WHOOP rings have none, so it is off.
+            // (Kept in the file for reference; re-enable if a tipped gauge is ever wanted.)
         }
     }
 
