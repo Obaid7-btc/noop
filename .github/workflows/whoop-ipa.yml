@@ -1,0 +1,50 @@
+# Builds an unsigned sideload .ipa of the WHOOP visual restyle.
+# Runs on a PUBLIC repo -> GitHub Actions macOS minutes are free (and unlimited).
+# No signing identity, no secrets, no releases: just an artifact you install with Sideloadly.
+name: WHOOP restyle IPA (unsigned)
+
+on:
+  push:
+    branches: [whoop-visual-style]
+  workflow_dispatch:
+
+concurrency:
+  group: whoop-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build NOOPiOS for device (unsigned, Release)
+        run: >-
+          xcodebuild -scheme NOOPiOS -configuration Release -destination 'generic/platform=iOS'
+          -derivedDataPath build/dd
+          CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+          build
+
+      - name: Package unsigned .ipa
+        run: |
+          set -euo pipefail
+          APP=$(find build/dd/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' -type d | head -1)
+          test -n "$APP" || { echo ".app (iphoneos) not found"; exit 1; }
+          rm -rf "$APP/Watch"
+          Tools/prepare-ios-sideload-app.sh "$APP"
+          rm -rf Payload && mkdir Payload && cp -R "$APP" Payload/
+          zip -qr NOOP-whoop-unsigned.ipa Payload
+          ls -lh NOOP-whoop-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NOOP-whoop-unsigned-ipa
+          path: NOOP-whoop-unsigned.ipa
+          if-no-files-found: error
